@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Weekly: installs the latest Lean release, so a new upstream release with
+    # unexpected asset names fails here instead of for users.
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install shfmt
+        run: sudo apt-get update && sudo apt-get install -y shfmt
+      - name: shellcheck
+        run: shellcheck bin/*
+      - name: shfmt
+        run: shfmt -d bin
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+          - os: ubuntu-24.04-arm
+          - os: macos-latest
+          # Stock macOS has no zstd, so also cover the .zip fallback.
+          - os: macos-latest
+            no-zstd: true
+    name: test (${{ matrix.os }}${{ matrix.no-zstd && ', zip' || '' }})
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Remove zstd
+        if: matrix.no-zstd
+        run: |
+          brew uninstall --ignore-dependencies zstd || true
+          ! command -v zstd
+      - uses: asdf-vm/actions/setup@v4
+      - name: Install latest Lean
+        run: |
+          # A copy, not a symlink: asdf ignores symlinked plugin directories.
+          mkdir -p "$ASDF_DATA_DIR/plugins"
+          cp -R "$GITHUB_WORKSPACE" "$ASDF_DATA_DIR/plugins/lean"
+          asdf install lean latest
+          asdf set --home lean latest
+          echo "$ASDF_DATA_DIR/shims" >> "$GITHUB_PATH"
+      - name: Check shims
+        run: |
+          lean --version
+          lake --version
+          # Bundled LLVM tools must not shadow the system's.
+          test ! -e "$ASDF_DATA_DIR/shims/clang"
+      - name: Build a Lean project
+        working-directory: ${{ runner.temp }}
+        run: |
+          lake new hello
+          cd hello
+          lake build
+          ./.lake/build/bin/hello

@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+fail() {
+	echo "asdf-lean: $*" >&2
+	exit 1
+}
+
+version="$ASDF_INSTALL_VERSION"
+dest="$ASDF_DOWNLOAD_PATH"
+
+# Catches lean-toolchain channels like "stable" or "nightly-2025-01-01".
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?$ ]] ||
+	fail "'$version' is not a Lean release version; only tagged releases (e.g. 4.20.1) can be installed. Nightlies and channels like 'stable' are not supported."
+
+case "$(uname -s)" in
+Linux) platform="linux" ;;
+Darwin) platform="darwin" ;;
+*) fail "Unsupported operating system: $(uname -s)" ;;
+esac
+
+case "$(uname -m)" in
+x86_64 | amd64) ;;
+aarch64 | arm64) platform="${platform}_aarch64" ;;
+*) fail "Unsupported architecture: $(uname -m)" ;;
+esac
+
+# A few upstream releases ship assets named after a different version.
+case "$version" in
+4.0.0-rc1 | 4.0.0-rc2) asset_version="4.0.0" ;;
+4.9.1) asset_version="4.9.0" ;;
+4.20.1) asset_version="4.20.0" ;;
+4.20.1-rc1) asset_version="4.20.0-rc1" ;;
+*) asset_version="$version" ;;
+esac
+
+name="lean-${asset_version}-${platform}"
+url="https://github.com/leanprover/lean4/releases/download/v${version}/${name}"
+mkdir -p "$dest"
+
+# Every release ships a .tar.zst and a .zip, each with a single top-level
+# directory "$name/". The .tar.zst is much smaller and keeps symlinks, so it is
+# preferred; the .zip covers systems without zstd, such as stock macOS.
+if command -v zstd >/dev/null; then
+	echo "* Downloading lean $version ($platform, tar.zst)..."
+	curl -fsSL "$url.tar.zst" | tar --zstd -xf - --strip-components=1 -C "$dest" ||
+		fail "Could not download or extract $url.tar.zst"
+else
+	command -v unzip >/dev/null || fail "zstd or unzip is required to extract Lean releases"
+	echo "* Downloading lean $version ($platform, zip)..."
+	curl -fsSL -o "$dest/$name.zip" "$url.zip" || fail "Could not download $url.zip"
+	unzip -q "$dest/$name.zip" -d "$dest" || fail "Could not extract $name.zip"
+	rm "$dest/$name.zip"
+	shopt -s dotglob
+	mv "$dest/$name"/* "$dest"/
+	rmdir "$dest/$name"
+fi

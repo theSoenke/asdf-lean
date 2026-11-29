@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+filepath="$1"
+raw="$(tr -d '[:space:]' <"$filepath")"
+
+# Extract version from formats like "leanprover/lean4:v4.33.1" or "v4.33.1" or "4.33.1"
+version="${raw##*:}"
+version="${version#v}"
+
+echo "$version"

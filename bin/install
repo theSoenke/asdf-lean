@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+# Remove a partial install on failure, so asdf doesn't treat it as installed.
+trap 'rm -rf "$ASDF_INSTALL_PATH"' ERR
+
+mkdir -p "$ASDF_INSTALL_PATH"
+cp -a "$ASDF_DOWNLOAD_PATH"/. "$ASDF_INSTALL_PATH"/
+
+# Expose only Lean's own tools to asdf (see bin/list-bin-paths). bin/ also holds
+# clang, ld.lld, llvm-ar and cadical, whose shims would shadow system tools.
+mkdir "$ASDF_INSTALL_PATH/asdf-bin"
+for tool in "$ASDF_INSTALL_PATH"/bin/lake "$ASDF_INSTALL_PATH"/bin/lean*; do
+	ln -s "../bin/${tool##*/}" "$ASDF_INSTALL_PATH/asdf-bin/"
+done
+
+for tool in lean lake; do
+	[ -x "$ASDF_INSTALL_PATH/asdf-bin/$tool" ] || {
+		echo "asdf-lean: bin/$tool missing after install" >&2
+		false
+	}
+done
+
+echo "lean $ASDF_INSTALL_VERSION installation was successful!"

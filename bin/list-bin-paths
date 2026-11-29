@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+# Links to lean* and lake only, created by bin/install.
+echo "asdf-bin"
